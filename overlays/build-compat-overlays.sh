@@ -2,10 +2,10 @@
 set -Eeuo pipefail
 
 script_dir=$(cd "$(dirname "$0")" && pwd)
-project_root=$(cd "$script_dir/../../.." && pwd)
+project_root=$(cd "$script_dir/.." && pwd)
 tarball="$project_root/dist/darling-24865bfc2675-x86_64-debian13.tar.zst"
-src_dir="$script_dir/overlays-src"
-overlay_dir=${A4D_BUILD_OVERLAY_DIR:-"$script_dir/overlays"}
+src_dir="$script_dir/src"
+overlay_dir=${A4D_BUILD_OVERLAY_DIR:-"$project_root/dist/overlays"}
 
 clang_bin=/Library/Developer/CommandLineTools/usr/bin/clang
 ld_bin=/Library/Developer/CommandLineTools/usr/bin/ld
@@ -18,13 +18,12 @@ export TMPDIR=/tmp
 
 sys_out="$overlay_dir/usr/lib/system/libsystem_eligibility.dylib"
 crash_out="$overlay_dir/usr/lib/libdarling_crash_trace.dylib"
-lsd_out="$overlay_dir/System/Library/CoreServices/launchservicesd"
 sysver_out="$overlay_dir/System/Library/CoreServices/SystemVersion.plist"
 sky_dir="$overlay_dir/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A"
 sky_stock="$sky_dir/SkyLightStock"
 sky_out="$sky_dir/SkyLight"
 
-mkdir -p "$(dirname "$sys_out")" "$(dirname "$crash_out")" "$(dirname "$lsd_out")" "$sky_dir"
+mkdir -p "$(dirname "$sys_out")" "$(dirname "$crash_out")" "$(dirname "$sysver_out")" "$sky_dir"
 
 stock_rel="usr/local/libexec/darling/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
 tmp_extract=$(mktemp -d /tmp/aqua4darling-skylight-stock.XXXXXX)
@@ -107,13 +106,10 @@ if [[ -f "$src_dir/crash_trace.c" ]]; then
         "$src_dir/crash_trace.c"
 fi
 
-rust_build -p a4d-launchservicesd -- -C link-arg=-Wl,-no_fixup_chains
-install -m 0755 "$tmp_extract/rust/x86_64-apple-darwin/release/a4d-launchservicesd" "$lsd_out"
-chmod 0755 "$lsd_out"
 install -m 0644 "$src_dir/SystemVersion.plist" "$sysver_out"
 
 echo "=== Verification: load commands ==="
-check_bins=("$sys_out" "$sky_out" "$lsd_out")
+check_bins=("$sys_out" "$sky_out")
 if [[ -f "$crash_out" ]]; then
     check_bins+=("$crash_out")
 fi
@@ -130,9 +126,6 @@ for bin in "${check_bins[@]}"; do
         exit 1
     }
 done
-
-echo "=== Verification: launchservicesd undefined symbols ==="
-/Library/Developer/CommandLineTools/usr/bin/nm -u "$lsd_out"
 
 echo "=== Verification: export counts ==="
 "$dyldinfo_bin" -exports "$sys_out" | grep -cE '^\s*(0x|\[re-export\])'

@@ -15,5 +15,5 @@ for file in "$out/libapple-db-shim.dylib" "$out/apple-db-query"; do
     [[ $commands == *LC_DYLD_INFO_ONLY* && $commands != *LC_DYLD_CHAINED_FIXUPS* ]]
 done
 lipo "$root/usr/libexec/lsd" -thin x86_64 -output "$out/lsd"
-"$here/vm-scp.sh" "$out/lsd" "$out/apple-db-query" "$out/libapple-db-shim.dylib" \
+"$here/../vm/vm-scp.sh" "$out/lsd" "$out/apple-db-query" "$out/libapple-db-shim.dylib" \
     "$root/System/Library/LaunchDaemons/com.apple.lsd.plist" vm:aqua4darling-work/stage/apple-lsd/
