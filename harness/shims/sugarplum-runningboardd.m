@@ -373,11 +373,11 @@ static BOOL is_safe_executable_path(NSString *path) {
 static NSDictionary<NSString *, NSString *> *load_base_env(void) {
     NSMutableDictionary<NSString *, NSString *> *env = [NSMutableDictionary dictionary];
     NSError *err = nil;
-    NSString *contents = [NSString stringWithContentsOfFile:@"/var/db/aqua-runningboard.env"
+    NSString *contents = [NSString stringWithContentsOfFile:@"/var/db/sugarplum-runningboard.env"
                                                    encoding:NSUTF8StringEncoding
                                                       error:&err];
     if (!contents) {
-        fprintf(stderr, "[aqua-rbs] unable to read /var/db/aqua-runningboard.env: %s\n",
+        fprintf(stderr, "[aqua-rbs] unable to read /var/db/sugarplum-runningboard.env: %s\n",
                 err ? err.localizedDescription.UTF8String : "missing");
         return env;
     }
@@ -666,12 +666,12 @@ static void handle_execute_launch(xpc_connection_t conn, xpc_object_t msg, xpc_o
         @"DARLING_DYLD_CACHE_PROBE_IMAGE",
         @"OBJC_DISABLE_PREOPTIMIZATION",
         @"DYLD_INSERT_LIBRARIES",
-        @"A4D_SKYLIGHT_WINDOWSERVER_SOCK",
-        @"A4D_SKYLIGHT_EVENT_PATH",
-        @"A4D_SKYLIGHT_SEND_OPEN_APPLICATION",
-        @"A4D_SKYLIGHT_LOG_FILE",
+        @"SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK",
+        @"SUGARPLUM_SKYLIGHT_EVENT_PATH",
+        @"SUGARPLUM_SKYLIGHT_SEND_OPEN_APPLICATION",
+        @"SUGARPLUM_SKYLIGHT_LOG_FILE",
         @"STUB_VERBOSE",
-        @"A4D_SKYLIGHT_STUB_VERBOSE",
+        @"SUGARPLUM_SKYLIGHT_STUB_VERBOSE",
         @"HOME",
         @"USER",
         @"LOGNAME",
@@ -683,12 +683,12 @@ static void handle_execute_launch(xpc_connection_t conn, xpc_object_t msg, xpc_o
         }
     }
 
-    NSString *childLogPath = baseEnv[@"A4D_RBS_CHILD_LOG"];
+    NSString *childLogPath = baseEnv[@"SUGARPLUM_RBS_CHILD_LOG"];
     [mergedEnv removeObjectForKey:@"DARLING_DSMOS_KEY"];
     [mergedEnv removeObjectForKey:@"SUDO_ASKPASS"];
-    [mergedEnv removeObjectForKey:@"A4D_HARNESS_THERMAL_STREAM"];
-    [mergedEnv removeObjectForKey:@"A4D_HARNESS_BACKEND"];
-    [mergedEnv removeObjectForKey:@"A4D_RBS_CHILD_LOG"];
+    [mergedEnv removeObjectForKey:@"SUGARPLUM_HARNESS_THERMAL_STREAM"];
+    [mergedEnv removeObjectForKey:@"SUGARPLUM_HARNESS_BACKEND"];
+    [mergedEnv removeObjectForKey:@"SUGARPLUM_RBS_CHILD_LOG"];
 
     NSArray<NSString *> *envKeys = [mergedEnv.allKeys sortedArrayUsingSelector:@selector(compare:)];
     fprintf(stderr, "[aqua-rbs] env keys=%s\n", [[envKeys componentsJoinedByString:@","] UTF8String]);
