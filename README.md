@@ -1,6 +1,6 @@
 # compat
 
-The small libraries and stand-ins that get macOS Big Sur's own binaries (11.7.11, build 20G1443, `x86_64`) running on [Darling](https://www.darlinghq.org/). Nothing here is Apple's code.
+The small libraries and stand-ins that get macOS Big Sur's own binaries (11.7.11, build 20G1443, `x86_64`) running on [Darling](https://www.darlinghq.org/). It is part of [Sugarplum](https://github.com/SugarplumProject/sugarplum), which runs Mac apps on Linux. Paths such as `harness/…` in the comments are in that repository. Nothing here is Apple's code.
 
 | Part | What it is |
 | --- | --- |
@@ -22,7 +22,7 @@ The builds need macOS with the Command Line Tools, and GNU awk as `awk`. Each sc
 
 ## Apple's files
 
-This directory has none of Apple's files. The last three scripts copy the Intel part of Apple's daemons, and their jobs and sandbox profiles, next to our shims. They take them from `ROOT`, a directory laid out like `/` that you extract from your own Big Sur installer, for example with `ipsw ota extract ZIP --pattern PATTERN --output DIR`, which writes to `DIR/20G1443__MacOS`. Each script can have its own `ROOT`:
+This repository has none of Apple's files. The last three scripts copy the Intel part of Apple's daemons, and their jobs and sandbox profiles, next to our shims. They take them from `ROOT`, a directory laid out like `/` that you extract from your own Big Sur installer, for example with `ipsw ota extract ZIP --pattern PATTERN --output DIR`, which writes to `DIR/20G1443__MacOS`. Each script can have its own `ROOT`:
 
 | Script | Files under `ROOT` |
 | --- | --- |
@@ -31,3 +31,17 @@ This directory has none of Apple's files. The last three scripts copy the Intel 
 | `build-apple-icons.sh` | `System/Library/CoreServices/iconservicesagent` and `iconservicesd`, `System/Library/LaunchAgents/com.apple.iconservices.iconservicesagent.plist`, `System/Library/LaunchDaemons/com.apple.iconservices.iconservicesd.plist`, and `system.sb`, `com.apple.iconservicesagent.sb` and `com.apple.iconservicesd.sb` from `System/Library/Sandbox/Profiles` |
 
 Do not commit or share `OUT/lsd`, `OUT/db` and `OUT/icons`: they have Apple's binaries in them.
+
+## Checks
+
+`just check` runs shellcheck, checks the Markdown links and builds what needs no files from Apple. The dev shell (`nix develop`, or direnv) has the tools; the compiler is Apple's.
+
+## Issues
+
+Issues are kept in one place, the [Sugarplum repository](https://github.com/SugarplumProject/sugarplum/issues). This repository has none of its own. In a commit message, name an issue in full: `SugarplumProject/sugarplum#128`. In older messages, `sugarplum#N` is an issue there.
+
+## License
+
+[Mozilla Public License 2.0](LICENSE).
+
+_Not affiliated with, authorized, sponsored or endorsed by Apple Inc. macOS is Apple's. See [Legal](https://github.com/SugarplumProject/sugarplum/blob/main/docs/LEGAL.md)._
