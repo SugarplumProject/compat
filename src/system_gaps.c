@@ -1,12 +1,15 @@
 // libsugarplum-system-gaps.dylib, inserted with DYLD_INSERT_LIBRARIES into apps: answers for a few system calls and IOKit
 // functions that Darling lacks or refuses. TextEdit needs them to save over a file and to find one by its name in the open panel
-// (SugarplumProject/sugarplum#104).
+// (SugarplumProject/sugarplum#104), and every app that scrolls needs them for a touchpad (SugarplumProject/sugarplum#28).
 //
-// Every function asks the real one first, and steps in only if that has no answer. So each of them goes quiet once Darling can
-// do it, and can then be removed.
+// Every function asks the real one first, and steps in only if that has no answer. The functions on a work interval ask it unless
+// the interval is one of ours, which the real ones do not know. So each of them goes quiet once Darling can do it, and can then be
+// removed. The only one that stops asking is mk_timer_arm_leeway, once it has found out that Darling cannot do it.
 #include <errno.h>
 #include <limits.h>
 #include <mach/mach.h>
+#include <stdatomic.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -200,7 +203,156 @@ static int sugarplum_setattrlist(const char *path, void *list, void *buffer, siz
     return result;
 }
 
-// build-overlays.sh checks that there are five, and which functions they replace.
+// --- mk_timer_arm_leeway
+//
+// Arms a timer that may go off a little late. AppKit waits with it for the next frame while fingers scroll, and stops the app if
+// it fails. Darling has mk_timer_arm, but not this trap. A timer that is not late is right for any leeway.
+
+// The SDK lacks the header. This is mach/mk_timer.h in XNU 7195, and Big Sur's AppKit passes the arguments in this order.
+kern_return_t mk_timer_arm(mach_port_name_t name, uint64_t expire_time);
+kern_return_t mk_timer_arm_leeway(mach_port_name_t name, uint64_t mk_timer_flags, uint64_t mk_timer_expire_time, uint64_t mk_timer_leeway);
+
+// Whether the trap is known to be missing. Darling prints a line for every one that it does not have, and this is for every frame.
+static atomic_bool leeway_is_missing;
+
+static kern_return_t arm_with_leeway(mach_port_name_t name, uint64_t flags, uint64_t expire_time, uint64_t leeway) {
+    if (atomic_load_explicit(&leeway_is_missing, memory_order_relaxed))
+        return mk_timer_arm(name, expire_time);
+    kern_return_t result = mk_timer_arm_leeway(name, flags, expire_time, leeway);
+    // A timer that cannot be armed at all is no sign that the trap is missing.
+    if (result == KERN_SUCCESS || mk_timer_arm(name, expire_time) != KERN_SUCCESS)
+        return result;
+    atomic_store_explicit(&leeway_is_missing, true, memory_order_relaxed);
+    return KERN_SUCCESS;
+}
+
+// --- work intervals
+//
+// They tell the scheduler by when a frame has to be ready. While fingers scroll, AppKit makes one for every frame, and stops the
+// app if it gets none. Darling does not have the system call, and its functions on an instance only print their names. An
+// interval is a hint, so one that does nothing is a correct answer.
+//
+// The SDK lacks the header. The first three and the types are from sys/work_interval.h in XNU 7195. Apple does not publish
+// the functions on an instance, so those are read off the code of Big Sur's libsystem_kernel.
+
+typedef struct work_interval *work_interval_t;
+typedef struct work_interval_instance *work_interval_instance_t;
+
+int work_interval_create(work_interval_t *interval_handle, uint32_t flags);
+int work_interval_join(work_interval_t interval_handle);
+int work_interval_leave(void);
+work_interval_instance_t work_interval_instance_alloc(work_interval_t interval_handle);
+void work_interval_instance_free(work_interval_instance_t instance);
+void work_interval_instance_set_start(work_interval_instance_t instance, uint64_t start);
+void work_interval_instance_set_finish(work_interval_instance_t instance, uint64_t finish);
+void work_interval_instance_set_deadline(work_interval_instance_t instance, uint64_t deadline);
+// Darling's libsystem_kernel lacks this one. In the prefix it comes from src/libsystem_eligibility_compat.c, which libSystem
+// exports too.
+void work_interval_instance_set_complexity(work_interval_instance_t instance, uint64_t complexity);
+int work_interval_instance_start(work_interval_instance_t instance);
+int work_interval_instance_update(work_interval_instance_t instance);
+int work_interval_instance_finish(work_interval_instance_t instance);
+
+// The flags of AppKit's scrolling: WORK_INTERVAL_TYPE_CA_CLIENT and WORK_INTERVAL_FLAG_JOINABLE. Only these are ours:
+// libdispatch and CoreAudio make other types, get along without them, and use functions on them that are not replaced here.
+#define SCROLLING_INTERVAL 0x30000001u
+
+// Stands for every interval that we hand out. Only its address counts.
+static char our_interval;
+
+// Whether this thread joined it and has not left. A thread is in one interval at most.
+static _Thread_local bool in_our_interval;
+
+// An instance of ours starts with the address of our_interval. A real one starts with the number of its interval.
+struct our_instance {
+    const void *interval;
+};
+
+static int is_our_instance(work_interval_instance_t instance) {
+    return instance != NULL && ((const struct our_instance *)(const void *)instance)->interval == &our_interval;
+}
+
+static int sugarplum_interval_create(work_interval_t *interval_handle, uint32_t flags) {
+    int before = errno;
+    int result = work_interval_create(interval_handle, flags);
+    if (result == 0 || errno != ENOSYS || flags != SCROLLING_INTERVAL || interval_handle == NULL)
+        return result;
+    *interval_handle = (work_interval_t)(void *)&our_interval;
+    errno = before;
+    return 0;
+}
+
+static int sugarplum_interval_join(work_interval_t interval_handle) {
+    if ((void *)interval_handle == &our_interval) {
+        in_our_interval = true;
+        return 0;
+    }
+    int result = work_interval_join(interval_handle);
+    if (result == 0)
+        in_our_interval = false;
+    return result;
+}
+
+// Takes no interval, so only the thread says whether it is ours that it leaves. For every other thread nothing changes.
+static int sugarplum_interval_leave(void) {
+    int before = errno;
+    int result = work_interval_leave();
+    if (result != 0 && (errno != ENOSYS || !in_our_interval))
+        return result;
+    in_our_interval = false;
+    errno = before;
+    return 0;
+}
+
+static work_interval_instance_t sugarplum_instance_alloc(work_interval_t interval_handle) {
+    if ((void *)interval_handle != &our_interval)
+        return work_interval_instance_alloc(interval_handle);
+    struct our_instance *instance = malloc(sizeof(*instance));
+    if (instance != NULL)
+        instance->interval = &our_interval;
+    return (work_interval_instance_t)(void *)instance;
+}
+
+static void sugarplum_instance_free(work_interval_instance_t instance) {
+    if (is_our_instance(instance))
+        free(instance);
+    else
+        work_interval_instance_free(instance);
+}
+
+static void sugarplum_instance_set_start(work_interval_instance_t instance, uint64_t start) {
+    if (!is_our_instance(instance))
+        work_interval_instance_set_start(instance, start);
+}
+
+static void sugarplum_instance_set_finish(work_interval_instance_t instance, uint64_t finish) {
+    if (!is_our_instance(instance))
+        work_interval_instance_set_finish(instance, finish);
+}
+
+static void sugarplum_instance_set_deadline(work_interval_instance_t instance, uint64_t deadline) {
+    if (!is_our_instance(instance))
+        work_interval_instance_set_deadline(instance, deadline);
+}
+
+static void sugarplum_instance_set_complexity(work_interval_instance_t instance, uint64_t complexity) {
+    if (!is_our_instance(instance))
+        work_interval_instance_set_complexity(instance, complexity);
+}
+
+static int sugarplum_instance_start(work_interval_instance_t instance) {
+    return is_our_instance(instance) ? 0 : work_interval_instance_start(instance);
+}
+
+static int sugarplum_instance_update(work_interval_instance_t instance) {
+    return is_our_instance(instance) ? 0 : work_interval_instance_update(instance);
+}
+
+static int sugarplum_instance_finish(work_interval_instance_t instance) {
+    return is_our_instance(instance) ? 0 : work_interval_instance_finish(instance);
+}
+
+// build-overlays.sh checks that there are eighteen, and which functions they replace.
 __attribute__((used)) static const struct {
     const void *replacement;
     const void *replacee;
@@ -210,5 +362,18 @@ __attribute__((used)) static const struct {
     {(const void *)(uintptr_t)&click_time, (const void *)(uintptr_t)&NXClickTime},
     {(const void *)(uintptr_t)&sugarplum_accessx_np, (const void *)(uintptr_t)&accessx_np},
     {(const void *)(uintptr_t)&sugarplum_setattrlist, (const void *)(uintptr_t)&setattrlist},
+    {(const void *)(uintptr_t)&arm_with_leeway, (const void *)(uintptr_t)&mk_timer_arm_leeway},
+    {(const void *)(uintptr_t)&sugarplum_interval_create, (const void *)(uintptr_t)&work_interval_create},
+    {(const void *)(uintptr_t)&sugarplum_interval_join, (const void *)(uintptr_t)&work_interval_join},
+    {(const void *)(uintptr_t)&sugarplum_interval_leave, (const void *)(uintptr_t)&work_interval_leave},
+    {(const void *)(uintptr_t)&sugarplum_instance_alloc, (const void *)(uintptr_t)&work_interval_instance_alloc},
+    {(const void *)(uintptr_t)&sugarplum_instance_free, (const void *)(uintptr_t)&work_interval_instance_free},
+    {(const void *)(uintptr_t)&sugarplum_instance_set_start, (const void *)(uintptr_t)&work_interval_instance_set_start},
+    {(const void *)(uintptr_t)&sugarplum_instance_set_finish, (const void *)(uintptr_t)&work_interval_instance_set_finish},
+    {(const void *)(uintptr_t)&sugarplum_instance_set_deadline, (const void *)(uintptr_t)&work_interval_instance_set_deadline},
+    {(const void *)(uintptr_t)&sugarplum_instance_set_complexity, (const void *)(uintptr_t)&work_interval_instance_set_complexity},
+    {(const void *)(uintptr_t)&sugarplum_instance_start, (const void *)(uintptr_t)&work_interval_instance_start},
+    {(const void *)(uintptr_t)&sugarplum_instance_update, (const void *)(uintptr_t)&work_interval_instance_update},
+    {(const void *)(uintptr_t)&sugarplum_instance_finish, (const void *)(uintptr_t)&work_interval_instance_finish},
 };
 #pragma clang diagnostic pop
