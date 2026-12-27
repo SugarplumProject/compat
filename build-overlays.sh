@@ -14,6 +14,7 @@ clang_bin=/Library/Developer/CommandLineTools/usr/bin/clang
 ld_bin=/Library/Developer/CommandLineTools/usr/bin/ld
 otool_bin=/Library/Developer/CommandLineTools/usr/bin/otool
 dyldinfo_bin=/Library/Developer/CommandLineTools/usr/bin/dyld_info
+nm_bin=/Library/Developer/CommandLineTools/usr/bin/nm
 sdk_dir=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
 
 export TMPDIR=/tmp
@@ -23,6 +24,7 @@ crash_out="$overlay_dir/usr/lib/libdarling_crash_trace.dylib"
 sysver_out="$overlay_dir/System/Library/CoreServices/SystemVersion.plist"
 metadata_out="$overlay_dir/usr/lib/libaqua-app-metadata-test.dylib"
 preference_out="$overlay_dir/usr/lib/libsugarplum-preference-access.dylib"
+volumes_out="$overlay_dir/usr/lib/libsugarplum-mounted-volumes.dylib"
 
 # A library that is no longer built must not stay behind: everything in System and usr goes into the prefixes.
 rm -rf "${overlay_dir:?}"/{System,usr}
@@ -78,6 +80,25 @@ trap 'rm -rf "$tmp_dir"' EXIT
 preference_tuples=$("$otool_bin" -l "$preference_out" | awk '/sectname __interpose/{f=1} f&&/ size /{print strtonum($2); exit}')
 [[ $preference_tuples -eq 32 ]] || compat_die "the preference access library's interpose table does not have two tuples"
 
+# Adds the volumes outside the prefix to the list of mounted ones, for DesktopServices in Finder and the save panel.
+"$clang_bin" \
+    -arch x86_64 \
+    -mmacosx-version-min=11.0 \
+    -isysroot "$sdk_dir" \
+    -O2 \
+    -Wall \
+    -dynamiclib \
+    -Wl,-no_fixup_chains \
+    -Wl,-not_for_dyld_shared_cache \
+    -install_name /usr/lib/libsugarplum-mounted-volumes.dylib \
+    -o "$volumes_out" \
+    "$src_dir/mounted_volumes.c"
+# getfsstat alone, in the variant that Big Sur's code imports.
+volumes_tuples=$("$otool_bin" -l "$volumes_out" | awk '/sectname __interpose/{f=1} f&&/ size /{print strtonum($2); exit}')
+[[ $volumes_tuples -eq 16 ]] || compat_die "the mounted volumes library's interpose table does not have one tuple"
+volumes_imports=$("$nm_bin" -u "$volumes_out")
+[[ $volumes_imports == *"_getfsstat\$INODE64"* ]] || compat_die "the mounted volumes library does not import getfsstat\$INODE64"
+
 # Startup metadata probe inserted into Calculator and TextEdit after the crash tracer (checkpoint 36).
 "$clang_bin" \
     -arch x86_64 \
@@ -95,7 +116,7 @@ preference_tuples=$("$otool_bin" -l "$preference_out" | awk '/sectname __interpo
 install -m 0644 "$src_dir/SystemVersion.plist" "$sysver_out"
 
 echo "=== Verification: load commands ==="
-for bin in "$sys_out" "$preference_out" "$metadata_out" "$crash_out"; do
+for bin in "$sys_out" "$preference_out" "$volumes_out" "$metadata_out" "$crash_out"; do
     echo "--- $bin ---"
     "$otool_bin" -L "$bin"
     compat_check_fixups "$bin"

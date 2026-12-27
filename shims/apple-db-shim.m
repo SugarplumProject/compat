@@ -1,5 +1,5 @@
-// Loaded only in prefix-apple-db by lsd, Dock and the URL lookup probe. Both fallbacks
-// try Apple's implementation first and are confined to the VM test fixtures.
+// Loaded by lsd and by the apps of every run that has the LaunchServices database, and by the URL lookup probe. Both
+// fallbacks try Apple's implementation first and are confined to the few paths below.
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -44,7 +44,11 @@ static BOOL replace(id self, SEL cmd, NSURL *dest, NSURL *src, NSString *backup,
 
 // 20G1443 FSNode checks bundle reads during registration (-10659)
 // and metadata reads during lookup of a stored binding (-43).
-// Only translate self checks for the two trees verified by the runner.
+// Only translate self checks, and only for the two apps that the runner copies and for
+// CoreTypes.bundle, which declares the system's file types: without it no type has a file
+// extension, and an app with document types cannot show its open panel.
+// lsd registers bundles only for a new database, so a changed list needs one
+// (harness/tests/sugarplum-vm-apple-lsd.sh discards the old one).
 // Never answer for another audit token or grant write access.
 typedef BOOL (*ReadURL)(id, SEL, NSURL *, const audit_token_t *);
 static ReadURL originalRead, originalMetadata;
@@ -56,7 +60,8 @@ static BOOL readURL(id self, SEL cmd, NSURL *url, const audit_token_t *token) {
     if (token || !url.isFileURL || url.host.length) return NO;
     NSString *path = url.path;
     if (![path isEqualToString:@"/System/Applications/Calculator.app"] &&
-        ![path isEqualToString:@"/System/Applications/TextEdit.app"]) return NO;
+        ![path isEqualToString:@"/System/Applications/TextEdit.app"] &&
+        ![path isEqualToString:@"/System/Library/CoreServices/CoreTypes.bundle"]) return NO;
 
     const char *dir = path.fileSystemRepresentation;
     struct stat st;
