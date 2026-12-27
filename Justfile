@@ -5,13 +5,16 @@ default:
     @just --list
 
 # Check the links and the scripts, run the tests, and build what needs no Apple files into a temporary directory
-check: check-links test
+check: check-commit test
     #!/usr/bin/env bash
     set -euo pipefail
-    shellcheck -x ./*.sh shims/*.sh
     out=$(mktemp -d)
     trap 'rm -rf "$out"' EXIT
     just build "$out"
+
+# The checks that take seconds: links and scripts; the commit hook runs them
+check-commit: check-links
+    shellcheck -x ./*.sh shims/*.sh
 
 # Check the links between the files and to their headings; `just check-links --web` also checks web links
 check-links mode="":
