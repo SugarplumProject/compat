@@ -8,7 +8,7 @@
 // else on.
 //
 // Do not make it a general yes: CoreFoundation reads preference files directly only because sandbox_check refuses it
-// cfprefsd (app-startup.md in the macOS internals notes).
+// cfprefsd ("Preferences and the sandbox" in the book of macos-internals).
 #include <bsm/libbsm.h>
 #include <stdarg.h>
 #include <stdbool.h>
