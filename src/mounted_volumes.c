@@ -6,6 +6,10 @@
 // too, looks a folder's volume up in the list, does not find it and crashes. This library asks statfs about the places that
 // an app starts from and adds the volumes that are not in the list.
 //
+// Darling's fsgetpath looks for the root folder of a volume in the same list, so it can't name the root of such a volume by its
+// ID. Finder keeps folders as file reference URLs, which are IDs, and without the volume's root it has no node for any folder
+// on it, the desktop included. The library answers that question for the volumes it adds.
+//
 // It is for Darling only. On macOS every volume that statfs names is in the list.
 #include <errno.h>
 #include <limits.h>
@@ -13,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/fsgetpath.h>
 #include <sys/mount.h>
 #include <sys/param.h>
 
@@ -26,6 +31,8 @@ enum {
     // How many of the real volumes are compared with ours when the caller only wants the number. A prefix has a few. The list
     // is on the stack, about 2 KB for each.
     COMPARED = 16,
+    // The object ID of every volume's root folder.
+    ROOT_ID = 2,
 };
 
 // Add the volume of a path at list[count] unless it is listed already or there is no room. Returns the new count.
@@ -93,10 +100,43 @@ static int sugarplum_getfsstat(struct statfs *list, int size, int flags) {
     return count;
 }
 
-// build-overlays.sh checks that there is one, and that it is the variant with 64-bit inodes, which Big Sur's code imports.
+static ssize_t sugarplum_fsgetpath(char *path, size_t size, fsid_t *volume, uint64_t object) {
+    int before = errno;
+    ssize_t length = fsgetpath(path, size, volume, object);
+    // ENOTSUP: Darling does not know the volume.
+    if (length >= 0 || errno != ENOTSUP || object != ROOT_ID)
+        return length;
+    struct statfs list[SYSTEM_PATHS + HOME_PATHS];
+    int count = add_volumes(list, sizeof(list) / sizeof(list[0]), 0);
+    for (int i = 0; i < count; i++) {
+        if (memcmp(&list[i].f_fsid, volume, sizeof(*volume)) != 0)
+            continue;
+        // The length has the terminating NUL in it, as the kernel's.
+        size_t needed = strlen(list[i].f_mntonname) + 1;
+        if (needed > size) {
+            errno = ENOSPC;
+            return -1;
+        }
+        memcpy(path, list[i].f_mntonname, needed);
+        errno = before;
+        return (ssize_t)needed;
+    }
+    errno = ENOTSUP;
+    return -1;
+}
+
+// build-overlays.sh checks that there are two of these, and that getfsstat is the variant with 64-bit inodes, which Big Sur's
+// code imports.
 __attribute__((used)) static const struct {
     const void *replacement;
     const void *replacee;
 } interpose_getfsstat[] __attribute__((section("__DATA,__interpose"))) = {
     {(const void *)(uintptr_t)&sugarplum_getfsstat, (const void *)(uintptr_t)&getfsstat},
+};
+
+__attribute__((used)) static const struct {
+    const void *replacement;
+    const void *replacee;
+} interpose_fsgetpath[] __attribute__((section("__DATA,__interpose"))) = {
+    {(const void *)(uintptr_t)&sugarplum_fsgetpath, (const void *)(uintptr_t)&fsgetpath},
 };

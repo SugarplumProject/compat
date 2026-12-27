@@ -95,9 +95,9 @@ preference_tuples=$("$otool_bin" -l "$preference_out" | awk '/sectname __interpo
     -install_name /usr/lib/libsugarplum-mounted-volumes.dylib \
     -o "$volumes_out" \
     "$src_dir/mounted_volumes.c"
-# getfsstat alone, in the variant that Big Sur's code imports.
+# getfsstat, in the variant that Big Sur's code imports, and fsgetpath.
 volumes_tuples=$("$otool_bin" -l "$volumes_out" | awk '/sectname __interpose/{f=1} f&&/ size /{print strtonum($2); exit}')
-[[ $volumes_tuples -eq 16 ]] || compat_die "the mounted volumes library's interpose table does not have one tuple"
+[[ $volumes_tuples -eq 32 ]] || compat_die "the mounted volumes library's interpose table does not have two tuples"
 volumes_imports=$("$nm_bin" -u "$volumes_out")
 [[ $volumes_imports == *"_getfsstat\$INODE64"* ]] || compat_die "the mounted volumes library does not import getfsstat\$INODE64"
 
