@@ -160,3 +160,10 @@ long container_set_info_value(void) { return 0; }
 int rootless_convert_to_datavault(void) { return -1; }
 int rootless_mkdir_datavault(void) { return -1; }
 int sandbox_container_path_for_audit_token(void) { return -1; }
+
+/* Needed by LoggingSupport, which Finder loads (SugarplumProject/sugarplum#131). Apple's opens PATH and reads an extended
+ * attribute of it, for saved log archives. This one fails, as Apple's does without the attribute. */
+long _os_trace_getxattr_at(int dirfd, const char *path, int flags, const char *name, void *value, unsigned long size) {
+    (void)dirfd, (void)path, (void)flags, (void)name, (void)value, (void)size;
+    return -1;
+}

@@ -156,6 +156,12 @@ done
     -o "$metadata_out" \
     "$src_dir/app_startup_metadata_probe.c"
 
+# Libraries that must look absent (the list says why).
+grep '^/' "$src_dir/absent-libraries.txt" | while read -r path; do
+    mkdir -p "$(dirname "$overlay_dir$path")"
+    echo 'Not a library on purpose, see src/absent-libraries.txt in the compat repository.' > "$overlay_dir$path"
+done
+
 install -m 0644 "$src_dir/SystemVersion.plist" "$sysver_out"
 
 echo "=== Verification: load commands ==="
