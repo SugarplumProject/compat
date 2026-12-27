@@ -118,7 +118,8 @@ volumes_imports=$("$nm_bin" -u "$volumes_out")
 opencl_tuples=$("$otool_bin" -l "$opencl_out" | awk '/sectname __interpose/{f=1} f&&/ size /{print strtonum($2); exit}')
 [[ $opencl_tuples -eq 16 ]] || compat_die "the software OpenCL library's interpose table does not have one tuple"
 
-# Answers for the system calls and IOKit functions that Darling lacks, for saving over a file and finding one by its name.
+# Answers for the system calls and IOKit functions that Darling lacks, for saving over a file, finding one by its name and
+# scrolling with a touchpad.
 "$clang_bin" \
     -arch x86_64 \
     -mmacosx-version-min=11.0 \
@@ -133,9 +134,11 @@ opencl_tuples=$("$otool_bin" -l "$opencl_out" | awk '/sectname __interpose/{f=1}
     -o "$gaps_out" \
     "$src_dir/system_gaps.c"
 gaps_tuples=$("$otool_bin" -l "$gaps_out" | awk '/sectname __interpose/{f=1} f&&/ size /{print strtonum($2); exit}')
-[[ $gaps_tuples -eq 80 ]] || compat_die "the system gaps library's interpose table does not have five tuples"
+[[ $gaps_tuples -eq 288 ]] || compat_die "the system gaps library's interpose table does not have eighteen tuples"
 gaps_imports=$("$nm_bin" -u "$gaps_out")
-for name in _NXKeyRepeatThreshold _NXKeyRepeatInterval _NXClickTime _accessx_np _setattrlist; do
+for name in _NXKeyRepeatThreshold _NXKeyRepeatInterval _NXClickTime _accessx_np _setattrlist _mk_timer_arm{,_leeway} \
+    _work_interval_{create,join,leave} \
+    _work_interval_instance_{alloc,free,set_start,set_finish,set_deadline,set_complexity,start,update,finish}; do
     grep -qxF "$name" <<< "$gaps_imports" || compat_die "the system gaps library does not import $name"
 done
 

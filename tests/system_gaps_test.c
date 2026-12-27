@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <mach/mach.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,11 +51,87 @@ static double fake_time(NXEventHandle handle) {
     return system_time;
 }
 
+// The real functions on work intervals. `interval_error` is what Darling fails with, or 0 for a system that has them.
+typedef struct work_interval *work_interval_t;
+typedef struct work_interval_instance *work_interval_instance_t;
+static int interval_error = ENOSYS, joined_result = 11, forwarded;
+static uint64_t forwarded_value;
+// What they hand out: an interval, and an instance that starts with the interval's number.
+static uint64_t their_interval[3], their_instance[7] = {123};
+static int fake_interval_create(work_interval_t *interval_handle, uint32_t flags) {
+    (void)flags;
+    if (interval_error != 0) {
+        errno = interval_error;
+        return -1;
+    }
+    *interval_handle = (work_interval_t)(void *)their_interval;
+    return 0;
+}
+static int fake_interval_join(work_interval_t interval_handle) {
+    forwarded++;
+    return (void *)interval_handle == their_interval ? joined_result : -1;
+}
+static int leave_calls;
+static int fake_interval_leave(void) {
+    leave_calls++;
+    if (interval_error != 0) {
+        errno = interval_error;
+        return -1;
+    }
+    return 0;
+}
+static work_interval_instance_t fake_instance_alloc(work_interval_t interval_handle) {
+    forwarded++;
+    return (void *)interval_handle == their_interval ? (work_interval_instance_t)(void *)their_instance : NULL;
+}
+static void fake_instance_free(work_interval_instance_t instance) {
+    (void)instance;
+    forwarded++;
+}
+static void fake_instance_set(work_interval_instance_t instance, uint64_t value) {
+    (void)instance;
+    forwarded++;
+    forwarded_value = value;
+}
+static int fake_instance_do(work_interval_instance_t instance) {
+    forwarded++;
+    return instance != NULL ? 12 : -1;
+}
+
+// The timer that was armed last, and what arming fails with. Without the trap for the leeway, Darling answers KERN_FAILURE.
+static kern_return_t arm_result, leeway_result = KERN_FAILURE;
+static int arm_calls, leeway_calls;
+static uint64_t armed[4];
+static kern_return_t fake_timer_arm(mach_port_name_t name, uint64_t expire_time) {
+    arm_calls++;
+    armed[0] = name, armed[1] = expire_time;
+    return arm_result;
+}
+static kern_return_t fake_timer_arm_leeway(mach_port_name_t name, uint64_t flags, uint64_t expire_time, uint64_t leeway) {
+    leeway_calls++;
+    armed[0] = name, armed[1] = expire_time, armed[2] = flags, armed[3] = leeway;
+    return leeway_result;
+}
+
 #define accessx_np fake_accessx
 #define setattrlist fake_setattrlist
 #define NXKeyRepeatThreshold fake_time
 #define NXKeyRepeatInterval fake_time
 #define NXClickTime fake_time
+#define work_interval_create fake_interval_create
+#define work_interval_join fake_interval_join
+#define work_interval_leave fake_interval_leave
+#define mk_timer_arm fake_timer_arm
+#define mk_timer_arm_leeway fake_timer_arm_leeway
+#define work_interval_instance_alloc fake_instance_alloc
+#define work_interval_instance_free fake_instance_free
+#define work_interval_instance_set_start fake_instance_set
+#define work_interval_instance_set_finish fake_instance_set
+#define work_interval_instance_set_deadline fake_instance_set
+#define work_interval_instance_set_complexity fake_instance_set
+#define work_interval_instance_start fake_instance_do
+#define work_interval_instance_update fake_instance_do
+#define work_interval_instance_finish fake_instance_do
 #include "../src/system_gaps.c"
 
 #define CHECK(condition, ...)                                                                                                  \
@@ -284,12 +361,118 @@ static void test_times(void) {
     CHECK(key_repeat_threshold(0) == 0.25 && key_repeat_interval(0) == 0.25 && click_time(0) == 0.25, "the system's own times");
 }
 
+// Sets everything on the instance and runs it through a frame. Every function must answer with `result`.
+static void run_frame(work_interval_instance_t instance, int result) {
+    void (*const set[])(work_interval_instance_t, uint64_t) = {sugarplum_instance_set_start, sugarplum_instance_set_finish,
+                                                               sugarplum_instance_set_deadline, sugarplum_instance_set_complexity};
+    for (uint64_t i = 0; i < sizeof(set) / sizeof(set[0]); i++) {
+        int before = forwarded;
+        set[i](instance, 100 + i);
+        CHECK(forwarded == before || forwarded_value == 100 + i, "value %llu arrived as %llu", 100 + i, forwarded_value);
+    }
+    CHECK(sugarplum_instance_start(instance) == result, "start");
+    CHECK(sugarplum_instance_update(instance) == result, "update");
+    CHECK(sugarplum_instance_finish(instance) == result, "finish");
+}
+
+static void test_work_intervals(void) {
+    // Darling has none, so ours stand in. AppKit makes an instance for every frame.
+    work_interval_t interval = NULL;
+    errno = 42;
+    CHECK(sugarplum_interval_create(&interval, SCROLLING_INTERVAL) == 0 && interval != NULL && errno == 42, "create: errno %d", errno);
+    CHECK(sugarplum_interval_join(interval) == 0, "join");
+    work_interval_instance_t first = sugarplum_instance_alloc(interval), second = sugarplum_instance_alloc(interval);
+    CHECK(first != NULL && second != NULL && first != second, "two instances: %p and %p", (void *)first, (void *)second);
+    run_frame(first, 0);
+    sugarplum_instance_free(first);
+    run_frame(second, 0);
+    sugarplum_instance_free(second);
+    CHECK(sugarplum_interval_leave() == 0, "leave");
+    CHECK(forwarded == 0 && errno == 42, "%d calls of the system for our interval, errno %d", forwarded, errno);
+
+    // Other types fail as before, and so does any other error.
+    const uint32_t others[] = {0, 1, 0x20000001, 0x30000000, 0x30000003, 0x40000001};
+    for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+        interval = NULL;
+        CHECK(sugarplum_interval_create(&interval, others[i]) == -1 && errno == ENOSYS && interval == NULL, "flags %#x were answered", others[i]);
+    }
+    interval_error = EINVAL;
+    CHECK(sugarplum_interval_create(&interval, SCROLLING_INTERVAL) == -1 && errno == EINVAL && interval == NULL, "another error was replaced");
+    interval_error = ENOSYS;
+    CHECK(sugarplum_interval_create(NULL, SCROLLING_INTERVAL) == -1 && errno == ENOSYS, "no place for the interval");
+
+    // With a system that has them, every call goes there.
+    interval_error = 0;
+    CHECK(sugarplum_interval_create(&interval, SCROLLING_INTERVAL) == 0 && (void *)interval == their_interval, "the system's own interval");
+    CHECK(sugarplum_interval_join(interval) == 11, "the system's join");
+    work_interval_instance_t theirs = sugarplum_instance_alloc(interval);
+    CHECK((void *)theirs == their_instance, "the system's own instance");
+    run_frame(theirs, 12);
+    sugarplum_instance_free(theirs);
+    CHECK(forwarded == 10, "%d of 10 calls reached the system", forwarded);
+    run_frame(NULL, -1);
+    CHECK(forwarded == 17, "a missing instance is not ours");
+}
+
+static void *leave_on_a_thread_that_did_not_join(void *unused) {
+    CHECK(sugarplum_interval_leave() == -1 && errno == ENOSYS, "another thread left our interval");
+    return unused;
+}
+
+static void test_leave(void) {
+    work_interval_t ours = NULL;
+    leave_calls = 0;
+    interval_error = ENOSYS;
+    CHECK(sugarplum_interval_leave() == -1 && errno == ENOSYS, "a thread in no interval left one");
+    CHECK(sugarplum_interval_create(&ours, SCROLLING_INTERVAL) == 0 && sugarplum_interval_join(ours) == 0, "join");
+    pthread_t thread;
+    CHECK(pthread_create(&thread, NULL, leave_on_a_thread_that_did_not_join, NULL) == 0 && pthread_join(thread, NULL) == 0, "thread");
+    errno = 42;
+    CHECK(sugarplum_interval_leave() == 0 && errno == 42, "leave: errno %d", errno);
+    CHECK(sugarplum_interval_leave() == -1 && errno == ENOSYS, "a thread left twice");
+    // Another error is not ours to hide, and leaves the thread where it is.
+    CHECK(sugarplum_interval_join(ours) == 0, "join again");
+    interval_error = EINVAL;
+    CHECK(sugarplum_interval_leave() == -1 && errno == EINVAL, "another error was replaced");
+    interval_error = ENOSYS;
+    CHECK(sugarplum_interval_join((work_interval_t)(void *)&interval_error) == -1, "an interval that nobody knows");
+    CHECK(sugarplum_interval_leave() == 0, "leave after a join that failed");
+    CHECK(leave_calls == 6, "%d of 6 calls reached the system", leave_calls);
+    // A thread that joined another interval since then is not in ours.
+    CHECK(sugarplum_interval_join(ours) == 0, "join a third time");
+    joined_result = 0;
+    CHECK(sugarplum_interval_join((work_interval_t)(void *)their_interval) == 0, "the system's interval after ours");
+    CHECK(sugarplum_interval_leave() == -1 && errno == ENOSYS, "a thread in the system's interval left ours");
+    interval_error = 0;
+    CHECK(sugarplum_interval_leave() == 0, "the system's leave");
+}
+
+static void test_timer(void) {
+    // A timer that cannot be armed either way says nothing about the trap.
+    arm_result = KERN_INVALID_ARGUMENT;
+    CHECK(arm_with_leeway(1, 1, 2, 3) == KERN_FAILURE && leeway_calls == 1 && arm_calls == 1, "a timer that is none");
+    // Nor does one that is armed: the plain one is not used.
+    arm_result = leeway_result = KERN_SUCCESS;
+    CHECK(arm_with_leeway(7, 1, 1000, 5) == KERN_SUCCESS && leeway_calls == 2 && arm_calls == 1, "the system's own");
+    CHECK(armed[0] == 7 && armed[1] == 1000 && armed[2] == 1 && armed[3] == 5, "the arguments of the system's own");
+    leeway_result = KERN_FAILURE;
+    CHECK(arm_with_leeway(8, 1, 2000, 0) == KERN_SUCCESS && leeway_calls == 3 && arm_calls == 2, "without the trap");
+    CHECK(armed[0] == 8 && armed[1] == 2000, "the plain timer: port %llu, time %llu", armed[0], armed[1]);
+    // From now on only the plain one is asked, and its errors count.
+    CHECK(arm_with_leeway(9, 1, 3000, 0) == KERN_SUCCESS && leeway_calls == 3 && arm_calls == 3 && armed[1] == 3000, "the second frame");
+    arm_result = KERN_INVALID_NAME;
+    CHECK(arm_with_leeway(9, 1, 3000, 0) == KERN_INVALID_NAME && leeway_calls == 3, "an error of the plain timer");
+}
+
 int main(int argc, char **argv) {
     CHECK(argc == 2 && chdir(argv[1]) == 0, "usage: system_gaps_test EMPTY-DIRECTORY");
     CHECK(getuid() != 0, "root may do everything, so run it as a user");
     test_times();
     test_accessx();
     test_setattrlist();
+    test_work_intervals();
+    test_leave();
+    test_timer();
     puts("system gaps: ok");
     return 0;
 }
