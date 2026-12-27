@@ -9,7 +9,10 @@
 //
 // Do not make it a general yes: CoreFoundation reads preference files directly only because sandbox_check refuses it
 // cfprefsd ("Preferences and the sandbox" in the book of macos-internals).
+//
+// It also turns "denied" into "could not ask", see could_not_ask().
 #include <bsm/libbsm.h>
+#include <errno.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -32,6 +35,19 @@ static bool own_hitoolbox_read(pid_t pid, const char *operation, int type, const
            strcmp(argument, "com.apple.HIToolbox") == 0;
 }
 
+// Big Sur's libsystem_sandbox gives the kernel 8 bytes for the answer, filled with 0xaa, and takes everything but 0 for a
+// denial. Darling writes only 4 of them (sandbox_policy.c in its libsystem_kernel), so every question comes back as 1: the
+// process is sandboxed, and may do nothing. AppKit then says that the user does not own a document and refuses to save it.
+// Darling enforces no sandbox, so 1 is never true here. -1 is what the library returns if the kernel does not know the call,
+// as Darling's did not before December 2026: callers that look for a denial (> 0) go on, and CoreFoundation still reads the
+// preference files itself.
+static int could_not_ask(int result) {
+    if (result <= 0)
+        return result;
+    errno = ENOSYS;
+    return -1;
+}
+
 // Both replacements forward as many variable arguments as the six argument registers of x86_64 have room for after the fixed
 // ones. A caller may have passed fewer. The others are then whatever the registers held, which the original ignores as it
 // would without us.
@@ -46,7 +62,7 @@ static int sugarplum_sandbox_check(pid_t pid, const char *operation, int type, .
 
     if (own_hitoolbox_read(pid, operation, type, first))
         return 0;
-    return sandbox_check(pid, operation, type, first, second, third);
+    return could_not_ask(sandbox_check(pid, operation, type, first, second, third));
 }
 
 // The token is 32 bytes by value, so it goes on the stack and takes no register: four are left.
@@ -61,7 +77,7 @@ static int sugarplum_sandbox_check_by_audit_token(audit_token_t token, const cha
 
     if (own_hitoolbox_read(audit_token_to_pid(token), operation, type, first))
         return 0;
-    return sandbox_check_by_audit_token(token, operation, type, first, second, third, fourth);
+    return could_not_ask(sandbox_check_by_audit_token(token, operation, type, first, second, third, fourth));
 }
 
 // build-overlays.sh checks that there are two.
