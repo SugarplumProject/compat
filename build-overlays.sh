@@ -25,6 +25,7 @@ sysver_out="$overlay_dir/System/Library/CoreServices/SystemVersion.plist"
 metadata_out="$overlay_dir/usr/lib/libaqua-app-metadata-test.dylib"
 preference_out="$overlay_dir/usr/lib/libsugarplum-preference-access.dylib"
 volumes_out="$overlay_dir/usr/lib/libsugarplum-mounted-volumes.dylib"
+opencl_out="$overlay_dir/usr/lib/libsugarplum-software-opencl.dylib"
 
 # A library that is no longer built must not stay behind: everything in System and usr goes into the prefixes.
 rm -rf "${overlay_dir:?}"/{System,usr}
@@ -99,6 +100,23 @@ volumes_tuples=$("$otool_bin" -l "$volumes_out" | awk '/sectname __interpose/{f=
 volumes_imports=$("$nm_bin" -u "$volumes_out")
 [[ $volumes_imports == *"_getfsstat\$INODE64"* ]] || compat_die "the mounted volumes library does not import getfsstat\$INODE64"
 
+# Makes OpenCL compile in the process, for CoreImage's CPU renderer.
+"$clang_bin" \
+    -arch x86_64 \
+    -mmacosx-version-min=11.0 \
+    -isysroot "$sdk_dir" \
+    -O2 \
+    -Wall \
+    -dynamiclib \
+    -Wl,-no_fixup_chains \
+    -Wl,-not_for_dyld_shared_cache \
+    -install_name /usr/lib/libsugarplum-software-opencl.dylib \
+    -o "$opencl_out" \
+    "$src_dir/software_opencl.c"
+# getenv alone.
+opencl_tuples=$("$otool_bin" -l "$opencl_out" | awk '/sectname __interpose/{f=1} f&&/ size /{print strtonum($2); exit}')
+[[ $opencl_tuples -eq 16 ]] || compat_die "the software OpenCL library's interpose table does not have one tuple"
+
 # Startup metadata probe inserted into Calculator and TextEdit after the crash tracer (checkpoint 36).
 "$clang_bin" \
     -arch x86_64 \
@@ -116,7 +134,7 @@ volumes_imports=$("$nm_bin" -u "$volumes_out")
 install -m 0644 "$src_dir/SystemVersion.plist" "$sysver_out"
 
 echo "=== Verification: load commands ==="
-for bin in "$sys_out" "$preference_out" "$volumes_out" "$metadata_out" "$crash_out"; do
+for bin in "$sys_out" "$preference_out" "$volumes_out" "$opencl_out" "$metadata_out" "$crash_out"; do
     echo "--- $bin ---"
     "$otool_bin" -L "$bin"
     compat_check_fixups "$bin"

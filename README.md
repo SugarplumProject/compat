@@ -4,7 +4,7 @@ The small libraries and stand-ins that get macOS Big Sur's own binaries (11.7.11
 
 | Part | What it is |
 | --- | --- |
-| [`src/`](src/) | Overlay libraries for a Darling prefix: `libsystem_eligibility`, which Big Sur's libraries need and Darling lacks (with a variant for Finder), the crash tracer, read access to the keyboard layout preferences, the mounted volumes that Darling leaves out of its list, the startup metadata probe that is inserted into every app, and a `SystemVersion.plist` that says Big Sur. |
+| [`src/`](src/) | Overlay libraries for a Darling prefix: `libsystem_eligibility`, which Big Sur's libraries need and Darling lacks (with a variant for Finder), the crash tracer, read access to the keyboard layout preferences, the mounted volumes that Darling leaves out of its list, the switch that makes Apple's OpenCL compile inside the app ([`software_opencl.c`](src/software_opencl.c)), the startup metadata probe that is inserted into every app, and a `SystemVersion.plist` that says Big Sur. |
 | [`shims/`](shims/) | What Apple's `launchservicesd`, `lsd` and icon services need to run: inserted libraries (`apple-*-shim.c`, `apple-db-shim.m`, `apple-icons-cache.c`), a replacement for RunningBoard ([`sugarplum-runningboardd.m`](shims/sugarplum-runningboardd.m)) and two read-only query tools. `apple-db-shim.m` lets `lsd` and the apps read three bundles that Darling refuses them: Calculator, TextEdit and `CoreTypes.bundle`, which declares the system's file types. |
 
 ## Building
