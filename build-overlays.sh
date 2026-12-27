@@ -26,6 +26,7 @@ metadata_out="$overlay_dir/usr/lib/libaqua-app-metadata-test.dylib"
 preference_out="$overlay_dir/usr/lib/libsugarplum-preference-access.dylib"
 volumes_out="$overlay_dir/usr/lib/libsugarplum-mounted-volumes.dylib"
 opencl_out="$overlay_dir/usr/lib/libsugarplum-software-opencl.dylib"
+gaps_out="$overlay_dir/usr/lib/libsugarplum-system-gaps.dylib"
 
 # A library that is no longer built must not stay behind: everything in System and usr goes into the prefixes.
 rm -rf "${overlay_dir:?}"/{System,usr}
@@ -117,6 +118,27 @@ volumes_imports=$("$nm_bin" -u "$volumes_out")
 opencl_tuples=$("$otool_bin" -l "$opencl_out" | awk '/sectname __interpose/{f=1} f&&/ size /{print strtonum($2); exit}')
 [[ $opencl_tuples -eq 16 ]] || compat_die "the software OpenCL library's interpose table does not have one tuple"
 
+# Answers for the system calls and IOKit functions that Darling lacks, for saving over a file and finding one by its name.
+"$clang_bin" \
+    -arch x86_64 \
+    -mmacosx-version-min=11.0 \
+    -isysroot "$sdk_dir" \
+    -O2 \
+    -Wall \
+    -dynamiclib \
+    -Wl,-no_fixup_chains \
+    -Wl,-not_for_dyld_shared_cache \
+    -framework IOKit \
+    -install_name /usr/lib/libsugarplum-system-gaps.dylib \
+    -o "$gaps_out" \
+    "$src_dir/system_gaps.c"
+gaps_tuples=$("$otool_bin" -l "$gaps_out" | awk '/sectname __interpose/{f=1} f&&/ size /{print strtonum($2); exit}')
+[[ $gaps_tuples -eq 80 ]] || compat_die "the system gaps library's interpose table does not have five tuples"
+gaps_imports=$("$nm_bin" -u "$gaps_out")
+for name in _NXKeyRepeatThreshold _NXKeyRepeatInterval _NXClickTime _accessx_np _setattrlist; do
+    grep -qxF "$name" <<< "$gaps_imports" || compat_die "the system gaps library does not import $name"
+done
+
 # Startup metadata probe inserted into Calculator and TextEdit after the crash tracer (checkpoint 36).
 "$clang_bin" \
     -arch x86_64 \
@@ -134,7 +156,7 @@ opencl_tuples=$("$otool_bin" -l "$opencl_out" | awk '/sectname __interpose/{f=1}
 install -m 0644 "$src_dir/SystemVersion.plist" "$sysver_out"
 
 echo "=== Verification: load commands ==="
-for bin in "$sys_out" "$preference_out" "$volumes_out" "$opencl_out" "$metadata_out" "$crash_out"; do
+for bin in "$sys_out" "$preference_out" "$volumes_out" "$opencl_out" "$gaps_out" "$metadata_out" "$crash_out"; do
     echo "--- $bin ---"
     "$otool_bin" -L "$bin"
     compat_check_fixups "$bin"

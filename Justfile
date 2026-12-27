@@ -4,8 +4,8 @@ set positional-arguments
 default:
     @just --list
 
-# Check the links and the scripts, and build what needs no Apple files into a temporary directory
-check: check-links
+# Check the links and the scripts, run the tests, and build what needs no Apple files into a temporary directory
+check: check-links test
     #!/usr/bin/env bash
     set -euo pipefail
     shellcheck -x ./*.sh shims/*.sh
@@ -29,6 +29,19 @@ check-links mode="":
     done < <(git ls-files -coz --exclude-standard -- '*.md')
     if ((${#files[@]} == 0)); then echo 'check-links: git listed no Markdown files' >&2; exit 1; fi
     lychee "${offline[@]}" --include-fragments --no-progress -- "${files[@]}"
+
+# Test the libraries that can run on the Mac itself
+test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir=$(mktemp -d)
+    # The test takes permissions away from some of its folders.
+    trap 'chmod -R u+rwx "$dir"; rm -rf "$dir"' EXIT
+    mkdir "$dir/files"
+    /Library/Developer/CommandLineTools/usr/bin/clang -isysroot /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk \
+        -mmacosx-version-min=11.0 -Wall -Wextra -Werror -g -fsanitize=address,undefined tests/system_gaps_test.c \
+        -framework IOKit -o "$dir/system_gaps_test"
+    "$dir/system_gaps_test" "$dir/files"
 
 # Build what needs no Apple files into OUT; the README has the scripts for the rest
 build out:
