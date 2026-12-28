@@ -1,6 +1,6 @@
 # compat
 
-The small libraries and stand-ins that get macOS Big Sur's own binaries (11.7.11, build 20G1443, `x86_64`) running on [Darling](https://www.darlinghq.org/). It is part of [Sugarplum](https://github.com/SugarplumProject/sugarplum), which runs Mac apps on Linux. Paths such as `harness/…` in the comments are in that repository. Nothing here is Apple's code.
+The small libraries and stand-ins that get macOS Big Sur's own binaries (11.7.11, build 20G1443, `x86_64`) running on [Darling](https://www.darlinghq.org/). It is part of [Sugarplum](https://github.com/SugarplumProject/sugarplum), which runs the macOS UI on Linux using Darling. Paths such as `harness/…` in the comments are in that repository. Nothing here is Apple's code.
 
 | Part | What it is |
 | --- | --- |
