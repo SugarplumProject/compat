@@ -36,7 +36,7 @@ Do not commit or share `OUT/lsd`, `OUT/db`, `OUT/filecoordination` and `OUT/icon
 
 ## Checks
 
-`just check` runs shellcheck, checks the Markdown links, runs the tests in [`tests/`](tests/) and builds what needs no files from Apple. The dev shell (`nix develop`, or direnv) has the tools; the compiler is Apple's. [CI](.github/workflows/check.yml) runs it on every pull request and push to `main`. `just check-commit` is only the links and shellcheck, for the commit hook of the Sugarplum repository.
+`just check` runs shellcheck, checks the Markdown links, runs the tests in [`tests/`](tests/) and builds what needs no files from Apple. The dev shell (`nix develop`, or direnv) has the tools; the compiler is Apple's. [CI](.github/workflows/check.yml) runs it on every pull request and push to `main`, or just the link check if only Markdown files changed. `just check-commit` is only the links and shellcheck, for the commit hook of the Sugarplum repository.
 
 ## Issues
 
