@@ -95,9 +95,9 @@ preference_tuples=$("$otool_bin" -l "$preference_out" | awk '/sectname __interpo
     -install_name /usr/lib/libsugarplum-mounted-volumes.dylib \
     -o "$volumes_out" \
     "$src_dir/mounted_volumes.c"
-# getfsstat alone, in the variant that Big Sur's code imports.
+# getfsstat, in the variant that Big Sur's code imports, and fsgetpath.
 volumes_tuples=$("$otool_bin" -l "$volumes_out" | awk '/sectname __interpose/{f=1} f&&/ size /{print strtonum($2); exit}')
-[[ $volumes_tuples -eq 16 ]] || compat_die "the mounted volumes library's interpose table does not have one tuple"
+[[ $volumes_tuples -eq 32 ]] || compat_die "the mounted volumes library's interpose table does not have two tuples"
 volumes_imports=$("$nm_bin" -u "$volumes_out")
 [[ $volumes_imports == *"_getfsstat\$INODE64"* ]] || compat_die "the mounted volumes library does not import getfsstat\$INODE64"
 
@@ -155,6 +155,12 @@ done
     -install_name /usr/lib/libaqua-app-metadata-test.dylib \
     -o "$metadata_out" \
     "$src_dir/app_startup_metadata_probe.c"
+
+# Libraries that must look absent (the list says why).
+grep '^/' "$src_dir/absent-libraries.txt" | while read -r path; do
+    mkdir -p "$(dirname "$overlay_dir$path")"
+    echo 'Not a library on purpose, see src/absent-libraries.txt in the compat repository.' > "$overlay_dir$path"
+done
 
 install -m 0644 "$src_dir/SystemVersion.plist" "$sysver_out"
 

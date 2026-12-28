@@ -2,7 +2,8 @@
 // so Big Sur CoreFoundation's direct-access CFPrefsDaemon can read
 // /Users/alp/Library/Preferences/com.apple.dock.plist using Darling's
 // unsandboxed self-check state (__darling_sandbox_is_applied) rather than
-// failing on Apple's ENOSYS __mac_syscall. Does not enforce macOS sandbox
+// Apple's sandbox_check, which reads every answer of Darling as a denial
+// (src/preference_access.c says why). Does not enforce macOS sandbox
 // policy and leaves mach-lookup untouched so CoreFoundation remains in direct
 // access mode and Phase A RunningBoard behavior stays observable.
 #include <bsm/libbsm.h>

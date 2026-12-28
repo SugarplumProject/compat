@@ -1,0 +1,35 @@
+# Libraries that must look absent in a prefix, because Darling has its own and Big Sur's code does not work with them.
+#
+# Big Sur's libraries link these weakly or open them by name, and do without them if that fails. Darling's own lack functions
+# or expect classes in other libraries than Big Sur's have them in, so the app crashes or waits forever. The build puts a text
+# file at each path, which no loader accepts. An empty library would not do: it opens, and then its functions are null.
+# Nothing in Darling needs them, apart from the libraries for iPad apps. SugarplumProject/sugarplum#131
+/System/iOSSupport/System/Library/PrivateFrameworks/UIKitCore.framework/Versions/A/UIKitCore
+/System/Library/Frameworks/CoreMotion.framework/Versions/A/CoreMotion
+/System/Library/Frameworks/NetworkExtension.framework/Versions/A/NetworkExtension
+/System/Library/Frameworks/OSLog.framework/Versions/A/OSLog
+/System/Library/PrivateFrameworks/AccountsUI.framework/Versions/A/AccountsUI
+/System/Library/PrivateFrameworks/AMPDevices.framework/Versions/A/AMPDevices
+/System/Library/PrivateFrameworks/AOSUI.framework/Versions/A/AOSUI
+/System/Library/PrivateFrameworks/AppleMediaServices.framework/Versions/A/AppleMediaServices
+/System/Library/PrivateFrameworks/AppServerSupport.framework/Versions/A/AppServerSupport
+/System/Library/PrivateFrameworks/BiometricKit.framework/Versions/A/BiometricKit
+/System/Library/PrivateFrameworks/CaptiveNetwork.framework/Versions/A/CaptiveNetwork
+/System/Library/PrivateFrameworks/ChronoServices.framework/Versions/A/ChronoServices
+/System/Library/PrivateFrameworks/CommerceKit.framework/Versions/A/CommerceKit
+/System/Library/PrivateFrameworks/ContactsDonation.framework/Versions/A/ContactsDonation
+/System/Library/PrivateFrameworks/CoreCDPUI.framework/Versions/A/CoreCDPUI
+/System/Library/PrivateFrameworks/EasyConfig.framework/Versions/A/EasyConfig
+/System/Library/PrivateFrameworks/GraphicsServices.framework/Versions/A/GraphicsServices
+/System/Library/PrivateFrameworks/GraphVisualizer.framework/Versions/A/GraphVisualizer
+/System/Library/PrivateFrameworks/LoginUIKit.framework/Versions/A/LoginUIKit
+/System/Library/PrivateFrameworks/Lookup.framework/Versions/A/Lookup
+/System/Library/PrivateFrameworks/MobileBluetooth.framework/Versions/A/MobileBluetooth
+/System/Library/PrivateFrameworks/MobileInstallation.framework/Versions/A/MobileInstallation
+/System/Library/PrivateFrameworks/PhotosFormats.framework/Versions/A/PhotosFormats
+/System/Library/PrivateFrameworks/ReminderKit.framework/Versions/A/ReminderKit
+/System/Library/PrivateFrameworks/Reveal.framework/Versions/A/Reveal
+/System/Library/PrivateFrameworks/RevealCore.framework/Versions/A/RevealCore
+/System/Library/PrivateFrameworks/SearchFoundation.framework/Versions/A/SearchFoundation
+/System/Library/PrivateFrameworks/SiriKitInvocation.framework/Versions/A/SiriKitInvocation
+/usr/lib/libboringssl.dylib
