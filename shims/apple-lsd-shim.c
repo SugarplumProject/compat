@@ -1,9 +1,10 @@
-// Experiment shim inserted into Apple's launchservicesd by sugarplum-vm-apple-lsd.sh.
+// Inserted into Apple's launchservicesd and lsd by the scripts that start them in
+// Sugarplum's system image (runtime/image/apple-launchservicesd.sh and apple-db.sh).
 // darlingserver stamps every audit token with audit session 0, while
 // getaudit_addr in the same prefix reports session 100000. The daemon takes a
 // session id from each place and aborts when they disagree. It also sends the
 // daemon's asynchronous replies, which Darling drops, allows com.apple.runningboard
-// mach-lookup when RunningBoard is staged, and traces requests.
+// mach-lookup if sugarplum-runningboardd is installed, and traces requests.
 #include <bsm/libbsm.h>
 #include <stdarg.h>
 #include <stdint.h>

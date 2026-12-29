@@ -1,4 +1,4 @@
-# Sourced by the build scripts of compat/: checks their directory arguments and the programs they build.
+# Sourced by the build scripts of compat/: checks their output directory and the programs they build.
 # shellcheck shell=bash
 
 compat_die() { echo "ERROR: $*" >&2; exit 1; }
@@ -11,13 +11,6 @@ compat_out() { # DIR
     dir=$(cd "$1" && pwd -P) || compat_die "cannot open the output directory $1"
     [[ $dir != / ]] || compat_die 'the output directory is /'
     printf '%s\n' "$dir"
-}
-
-# The absolute path of DIR, the root of the files extracted from Big Sur, which must exist.
-compat_root() { # DIR
-    [[ -n $1 ]] || compat_die 'the directory of the extracted Big Sur files is empty'
-    [[ -d $1 ]] || compat_die "there is no directory $1 with extracted Big Sur files"
-    (cd "$1" && pwd -P)
 }
 
 # Darling's dyld fails on chained fixups, so every program must have the old kind.

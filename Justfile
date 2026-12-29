@@ -4,7 +4,7 @@ set positional-arguments
 default:
     @just --list
 
-# Check the links and the scripts, run the tests, and build what needs no Apple files into a temporary directory
+# Check the links and the scripts, run the tests, and build everything into a temporary directory
 check: check-commit test
     #!/usr/bin/env bash
     set -euo pipefail
@@ -46,8 +46,12 @@ test:
         -framework IOKit -o "$dir/system_gaps_test"
     "$dir/system_gaps_test" "$dir/files"
 
-# Build what needs no Apple files into OUT; the README has the scripts for the rest
+# Build everything into OUT
 build out:
     ./build-overlays.sh "$1"
     ./shims/build-finder-compat.sh "$1"
     ./shims/build-apple-lsd-list.sh "$1"
+    ./shims/build-apple-lsd.sh "$1"
+    ./shims/build-apple-db.sh "$1"
+    ./shims/build-apple-filecoordination.sh "$1"
+    ./shims/build-apple-icons.sh "$1"
