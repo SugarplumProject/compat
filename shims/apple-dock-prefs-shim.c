@@ -1,5 +1,4 @@
-// Loaded only into Dock during --apple-lsd dock-launch in prefix-apple-dock-launch
-// so Big Sur CoreFoundation's direct-access CFPrefsDaemon can read
+// Loaded only into Dock, so that Big Sur CoreFoundation's direct-access CFPrefsDaemon can read
 // /Users/<user>/Library/Preferences/com.apple.dock.plist using Darling's
 // unsandboxed self-check state (__darling_sandbox_is_applied) rather than
 // Apple's sandbox_check, which reads every answer of Darling as a denial

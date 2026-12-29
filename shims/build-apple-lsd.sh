@@ -1,17 +1,14 @@
 #!/bin/bash
-# Build the process manager artifacts into OUT/lsd: our shims and RunningBoard stand-ins, next to launchservicesd from ROOT,
-# the extracted Big Sur files.
+# Build what Big Sur's launchservicesd needs into OUT/lsd: its shim, the RunningBoard stand-ins and the library for the Dock's
+# preferences. Needs no Apple files.
 set -euo pipefail
-[[ $# -eq 2 ]] || { echo "Usage: $0 ROOT OUT" >&2; exit 2; }
+[[ $# -eq 1 ]] || { echo "Usage: $0 OUT" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source-path=SCRIPTDIR source=../build-lib.sh
 . "$here/../build-lib.sh"
-root=$(compat_root "$1")
-out=$(compat_out "$2")/lsd
+out=$(compat_out "$1")/lsd
 rm -rf "$out"
 mkdir -p "$out"
-lipo "$root/System/Library/CoreServices/launchservicesd" -thin x86_64 -output "$out/launchservicesd"
-echo "130d88446c9c62f549bb8ddea2bef13dd40402e80e1ffb5eea62f851ca562833  $out/launchservicesd" | shasum -a 256 -c -
 flags=(-arch x86_64 -mmacosx-version-min=11.0 "-Wl,-no_fixup_chains" -dynamiclib -Wall -Wextra -Werror)
 # The daemon links RunningBoard without importing symbols. Its real implementation
 # requires launchd SPI missing from this Darling build (checkpoint 73).
