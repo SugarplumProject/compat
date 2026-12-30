@@ -666,10 +666,7 @@ static void handle_execute_launch(xpc_connection_t conn, xpc_object_t msg, xpc_o
         @"DARLING_DYLD_CACHE_PROBE_IMAGE",
         @"OBJC_DISABLE_PREOPTIMIZATION",
         @"DYLD_INSERT_LIBRARIES",
-        @"SUGARPLUM_LAYER_READBACK_SOCKET",
-        @"SUGARPLUM_LAYER_READBACK_LOG_FILE",
         @"STUB_VERBOSE",
-        @"SUGARPLUM_LOG",
         @"HOME",
         @"USER",
         @"LOGNAME",
@@ -693,10 +690,6 @@ static void handle_execute_launch(xpc_connection_t conn, xpc_object_t msg, xpc_o
 
     NSMutableArray<NSString *> *argvList = [NSMutableArray arrayWithObject:execPath];
     [argvList addObjectsFromArray:decodedArgs];
-    if (![argvList containsObject:@"-NSWindowHostsLayersInWindowServer"]) {
-        [argvList addObject:@"-NSWindowHostsLayersInWindowServer"];
-        [argvList addObject:@"NO"];
-    }
     // Save and open panels in the app itself. Without it AppKit takes them from Apple's XPC service, which does not run here
     // yet (SugarplumProject/sugarplum#158).
     if (![argvList containsObject:@"-NSUseRemoteSavePanel"]) {
