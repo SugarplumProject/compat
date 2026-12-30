@@ -3,8 +3,9 @@
 // darlingserver stamps every audit token with audit session 0, while
 // getaudit_addr in the same prefix reports session 100000. The daemon takes a
 // session id from each place and aborts when they disagree. It also sends the
-// daemon's asynchronous replies, which Darling drops, allows com.apple.runningboard
-// mach-lookup if sugarplum-runningboardd is installed, and traces requests.
+// daemon's asynchronous replies, which Darling drops, shares its information page,
+// allows com.apple.runningboard mach-lookup if sugarplum-runningboardd is installed,
+// and traces requests.
 #include <bsm/libbsm.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -68,6 +69,17 @@ static void sugarplum_send_reply(xpc_object_t reply) {
     }
 }
 
+// The daemon shares a view of its information page that it can only read itself.
+// macOS shares such a region read-only, but Darling's xpc_shmem_create asks for
+// write access too, is refused, and returns NULL. The apps then got no page and
+// asked again for everything in it. Remove this once Darling shares it
+// (`INFO readonly-create shared` in `just vm-test memory-entry`).
+extern xpc_object_t xpc_shmem_create_readonly(const void *region, size_t length);
+static xpc_object_t sugarplum_shmem_create(void *region, size_t length) {
+    xpc_object_t page = xpc_shmem_create(region, length);
+    return page ? page : xpc_shmem_create_readonly(region, length);
+}
+
 static int sugarplum_sandbox_check(pid_t pid, const char *operation, int type, ...) {
     if ((type & 0xff) == 0) {
         return sandbox_check(pid, operation, type);
@@ -97,5 +109,6 @@ static const struct { const void *replacement, *original; } interpose[] = {
     {(const void *)sugarplum_send_reply, (const void *)xpc_dictionary_send_reply},
     {(const void *)sugarplum_send_message, (const void *)xpc_connection_send_message},
     {(const void *)sugarplum_audit_token_to_asid, (const void *)audit_token_to_asid},
+    {(const void *)sugarplum_shmem_create, (const void *)xpc_shmem_create},
     {(const void *)sugarplum_sandbox_check, (const void *)sandbox_check},
 };
