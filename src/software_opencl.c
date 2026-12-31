@@ -2,8 +2,8 @@
 // inside the app, so that CoreImage's CPU renderer works. CoreUI draws the accent colour of active buttons with it.
 //
 // Normally the client library, libCoreVMClient, has the daemon CVMServer compile them. The daemon needs shared memory over XPC,
-// which Darling lacks (SugarplumProject/sugarplum#70). The macOS installer has no daemon either: there the client loads a
-// variant of itself that compiles in the process, libCoreVMClient.mono. Two environment variables select it.
+// which Darling lacked until December 2026. Nobody has tried it since (SugarplumProject/sugarplum#282). The macOS installer has
+// no daemon either: there the client loads a variant of itself that compiles in the process, libCoreVMClient.mono. Two environment variables select it.
 //
 // They cannot simply be set: about 50 frameworks, AppKit among them, read the first one and would behave as in the installer.
 // So getenv says that they are set only to the libraries that take part in the compiling.
