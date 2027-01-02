@@ -56,3 +56,4 @@ build out:
     ./shims/build-apple-filecoordination.sh "$1"
     ./shims/build-apple-icons.sh "$1"
     ./shims/build-apple-fonts.sh "$1"
+    ./shims/build-apple-appleevents.sh "$1"
