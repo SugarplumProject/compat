@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/attr.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #include <sys/xattr.h>
 #include <unistd.h>
 
@@ -113,6 +114,31 @@ static kern_return_t fake_timer_arm_leeway(mach_port_name_t name, uint64_t flags
     return leeway_result;
 }
 
+// What a guarded write fails with, or 0 for a system that has them, which then says that it wrote 77 bytes.
+static int guarded_error = ENOSYS, guarded_calls;
+static ssize_t guarded_result(void) {
+    guarded_calls++;
+    if (guarded_error == 0)
+        return 77;
+    errno = guarded_error;
+    return -1;
+}
+static ssize_t fake_guarded_write(int fd, const uint64_t *guard, const void *buffer, size_t size) {
+    (void)fd, (void)guard, (void)buffer, (void)size;
+    return guarded_result();
+}
+static ssize_t fake_guarded_pwrite(int fd, const uint64_t *guard, const void *buffer, size_t size, off_t offset) {
+    (void)fd, (void)guard, (void)buffer, (void)size, (void)offset;
+    return guarded_result();
+}
+static ssize_t fake_guarded_writev(int fd, const uint64_t *guard, const struct iovec *parts, int count) {
+    (void)fd, (void)guard, (void)parts, (void)count;
+    return guarded_result();
+}
+
+#define guarded_write_np fake_guarded_write
+#define guarded_pwrite_np fake_guarded_pwrite
+#define guarded_writev_np fake_guarded_writev
 #define accessx_np fake_accessx
 #define setattrlist fake_setattrlist
 #define NXKeyRepeatThreshold fake_time
@@ -464,6 +490,46 @@ static void test_timer(void) {
     CHECK(arm_with_leeway(9, 1, 3000, 0) == KERN_INVALID_NAME && leeway_calls == 3, "an error of the plain timer");
 }
 
+static void test_guarded_writes(void) {
+    const uint64_t guard = 42;
+    struct iovec parts[] = {{.iov_base = "gh", .iov_len = 2}, {.iov_base = "i", .iov_len = 1}};
+    int fd = open("guarded", O_RDWR | O_CREAT | O_EXCL, 0600);
+    CHECK(fd >= 0, "a file to write to");
+
+    // A system that has the calls answers itself, also with its errors, and nothing is written in its place.
+    guarded_error = 0;
+    CHECK(sugarplum_guarded_write(fd, &guard, "abc", 3) == 77, "the system's write");
+    CHECK(sugarplum_guarded_pwrite(fd, &guard, "abc", 3, 0) == 77, "the system's pwrite");
+    CHECK(sugarplum_guarded_writev(fd, &guard, parts, 2) == 77, "the system's writev");
+    guarded_error = EPERM;
+    CHECK(sugarplum_guarded_write(fd, &guard, "abc", 3) == -1 && errno == EPERM, "the error of the system's write");
+    CHECK(sugarplum_guarded_pwrite(fd, &guard, "abc", 3, 0) == -1 && errno == EPERM, "the error of the system's pwrite");
+    CHECK(sugarplum_guarded_writev(fd, &guard, parts, 2) == -1 && errno == EPERM, "the error of the system's writev");
+    struct stat file;
+    CHECK(fstat(fd, &file) == 0 && file.st_size == 0 && guarded_calls == 6, "%lld bytes written past the system", file.st_size);
+
+    // Without them each is asked once, and the plain calls write, each at its own place.
+    guarded_error = ENOSYS;
+    errno = EDOM;
+    CHECK(sugarplum_guarded_write(fd, &guard, "abcdef", 6) == 6 && errno == EDOM, "write");
+    CHECK(sugarplum_guarded_pwrite(fd, &guard, "XY", 2, 1) == 2 && errno == EDOM, "pwrite");
+    CHECK(sugarplum_guarded_writev(fd, &guard, parts, 2) == 3 && errno == EDOM, "writev");
+    CHECK(guarded_calls == 9, "%d of 9 calls reached the system", guarded_calls);
+    CHECK(sugarplum_guarded_write(fd, &guard, "j", 1) == 1, "a second write");
+    CHECK(sugarplum_guarded_pwrite(fd, &guard, "Z", 1, 3) == 1, "a second pwrite");
+    CHECK(sugarplum_guarded_writev(fd, &guard, parts, 1) == 2 && errno == EDOM, "a second writev");
+    CHECK(guarded_calls == 9, "a missing call was asked again");
+    char text[32] = "";
+    CHECK(pread(fd, text, sizeof(text) - 1, 0) == 12 && strcmp(text, "aXYZefghijgh") == 0, "the file has %s", text);
+
+    // The errors of the plain calls count, and a guard is needed also where nothing keeps it.
+    CHECK(sugarplum_guarded_write(fd, NULL, "k", 1) == -1 && errno == EFAULT, "write without a guard");
+    CHECK(sugarplum_guarded_pwrite(fd, NULL, "k", 1, 0) == -1 && errno == EFAULT, "pwrite without a guard");
+    CHECK(sugarplum_guarded_writev(fd, NULL, parts, 1) == -1 && errno == EFAULT, "writev without a guard");
+    CHECK(close(fd) == 0, "close");
+    CHECK(sugarplum_guarded_pwrite(fd, &guard, "k", 1, 0) == -1 && errno == EBADF, "a file that is closed");
+}
+
 int main(int argc, char **argv) {
     CHECK(argc == 2 && chdir(argv[1]) == 0, "usage: system_gaps_test EMPTY-DIRECTORY");
     CHECK(getuid() != 0, "root may do everything, so run it as a user");
@@ -473,6 +539,7 @@ int main(int argc, char **argv) {
     test_work_intervals();
     test_leave();
     test_timer();
+    test_guarded_writes();
     puts("system gaps: ok");
     return 0;
 }
