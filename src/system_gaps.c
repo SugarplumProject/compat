@@ -1,10 +1,11 @@
 // libsugarplum-system-gaps.dylib, inserted with DYLD_INSERT_LIBRARIES into apps: answers for a few system calls and IOKit
 // functions that Darling lacks or refuses. TextEdit needs them to save over a file and to find one by its name in the open panel
-// (SugarplumProject/sugarplum#104), and every app that scrolls needs them for a touchpad (SugarplumProject/sugarplum#28).
+// (SugarplumProject/sugarplum#104), every app that scrolls needs them for a touchpad (SugarplumProject/sugarplum#28), and every
+// app that writes an SQLite database needs them for that (SugarplumProject/sugarplum#149).
 //
 // Every function asks the real one first, and steps in only if that has no answer. The functions on a work interval ask it unless
 // the interval is one of ours, which the real ones do not know. So each of them goes quiet once Darling can do it, and can then be
-// removed. The only one that stops asking is mk_timer_arm_leeway, once it has found out that Darling cannot do it.
+// removed. Only mk_timer_arm_leeway and the guarded writes stop asking, once they have found out that Darling cannot do it.
 #include <errno.h>
 #include <limits.h>
 #include <mach/mach.h>
@@ -15,6 +16,7 @@
 #include <string.h>
 #include <sys/attr.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 #include <IOKit/hidsystem/event_status_driver.h>
@@ -352,7 +354,66 @@ static int sugarplum_instance_finish(work_interval_instance_t instance) {
     return is_our_instance(instance) ? 0 : work_interval_instance_finish(instance);
 }
 
-// build-overlays.sh checks that there are eighteen, and which functions they replace.
+// --- guarded writes
+//
+// Writing to a file that was opened with a guard, a number that protects it from code that does not know it. Apple's SQLite writes
+// its databases like this. Darling opens and closes such files, but does not have the system calls that write to them, so every
+// database stayed empty with "disk I/O error". Darling does not keep the guard of a file either, so a plain write is the same.
+//
+// The SDK lacks the header. This is sys/guarded.h in XNU 7195.
+typedef uint64_t guardid_t;
+ssize_t guarded_write_np(int fd, const guardid_t *guard, const void *buffer, size_t size);
+ssize_t guarded_pwrite_np(int fd, const guardid_t *guard, const void *buffer, size_t size, off_t offset);
+ssize_t guarded_writev_np(int fd, const guardid_t *guard, const struct iovec *parts, int count);
+
+// Whether the system calls are known to be missing. Darling prints a line for every one that it does not have, and a database is
+// written in many small parts.
+static atomic_bool guarded_write_is_missing, guarded_pwrite_is_missing, guarded_writev_is_missing;
+
+// Whether to write without the guard, after the system call gave `result`. Sets errno if not even that can be done.
+static bool write_plainly(atomic_bool *is_missing, ssize_t result, const guardid_t *guard, int before) {
+    if (result != -1 || errno != ENOSYS)
+        return false;
+    atomic_store_explicit(is_missing, true, memory_order_relaxed);
+    // The system reads the guard before anything else.
+    errno = guard != NULL ? before : EFAULT;
+    return guard != NULL;
+}
+
+static ssize_t sugarplum_guarded_write(int fd, const guardid_t *guard, const void *buffer, size_t size) {
+    int before = errno;
+    ssize_t result = -1;
+    errno = ENOSYS;
+    if (!atomic_load_explicit(&guarded_write_is_missing, memory_order_relaxed)) {
+        errno = before;
+        result = guarded_write_np(fd, guard, buffer, size);
+    }
+    return write_plainly(&guarded_write_is_missing, result, guard, before) ? write(fd, buffer, size) : result;
+}
+
+static ssize_t sugarplum_guarded_pwrite(int fd, const guardid_t *guard, const void *buffer, size_t size, off_t offset) {
+    int before = errno;
+    ssize_t result = -1;
+    errno = ENOSYS;
+    if (!atomic_load_explicit(&guarded_pwrite_is_missing, memory_order_relaxed)) {
+        errno = before;
+        result = guarded_pwrite_np(fd, guard, buffer, size, offset);
+    }
+    return write_plainly(&guarded_pwrite_is_missing, result, guard, before) ? pwrite(fd, buffer, size, offset) : result;
+}
+
+static ssize_t sugarplum_guarded_writev(int fd, const guardid_t *guard, const struct iovec *parts, int count) {
+    int before = errno;
+    ssize_t result = -1;
+    errno = ENOSYS;
+    if (!atomic_load_explicit(&guarded_writev_is_missing, memory_order_relaxed)) {
+        errno = before;
+        result = guarded_writev_np(fd, guard, parts, count);
+    }
+    return write_plainly(&guarded_writev_is_missing, result, guard, before) ? writev(fd, parts, count) : result;
+}
+
+// build-overlays.sh checks that there are twenty-one, and which functions they replace.
 __attribute__((used)) static const struct {
     const void *replacement;
     const void *replacee;
@@ -375,5 +436,8 @@ __attribute__((used)) static const struct {
     {(const void *)(uintptr_t)&sugarplum_instance_start, (const void *)(uintptr_t)&work_interval_instance_start},
     {(const void *)(uintptr_t)&sugarplum_instance_update, (const void *)(uintptr_t)&work_interval_instance_update},
     {(const void *)(uintptr_t)&sugarplum_instance_finish, (const void *)(uintptr_t)&work_interval_instance_finish},
+    {(const void *)(uintptr_t)&sugarplum_guarded_write, (const void *)(uintptr_t)&guarded_write_np},
+    {(const void *)(uintptr_t)&sugarplum_guarded_pwrite, (const void *)(uintptr_t)&guarded_pwrite_np},
+    {(const void *)(uintptr_t)&sugarplum_guarded_writev, (const void *)(uintptr_t)&guarded_writev_np},
 };
 #pragma clang diagnostic pop
